@@ -6,8 +6,7 @@ complete compatible outcomes, current source prices or an executable profit.
 
 The code selects a sandbox request path when no key is configured and account
 requests when `PARLAY_API_KEY` is set. Check current endpoint access and exact
-scope before a private evaluation; the retained example output below is not a
-current availability check.
+scope before a private evaluation; the local soccer exercise uses fictional records.
 
 ## Existing command-line quickstart
 
@@ -19,31 +18,30 @@ cd parlayapi-arb-scanner
 uv run arb_scanner.py
 ```
 
-Retained sandbox transcript with invented data, not current source observations:
+## Replay three fictional soccer matches
 
-```text
-SANDBOX mode: https://parlay-api.com/v1/sandbox (synthetic data, no key needed). Set PARLAY_API_KEY for live
-odds.
-                                      Arbitrage: basketball_nba (3 found)
-+--------------------------------------------------------------------------------------------------------------+
-| Matchup               | Market    | Side A                | Side B                | Profit % | Stakes ($100) |
-|-----------------------+-----------+-----------------------+-----------------------+----------+---------------|
-| Sandbox Away 1 @      | Moneyline | over +120 @ betmgm    | under -105 @ caesars  |     0.80 | 47.02 / 52.98 |
-| Sandbox Home 1        |           |                       |                       |          |               |
-| Sandbox Away 0 @      | Total     | over +120 @ betmgm    | under -110 @ fanatics |     0.69 | 46.46 / 53.54 |
-| Sandbox Home 0        |           |                       |                       |          |               |
-| Sandbox Away 2 @      | Total     | over +110 @           | under -115 @ bet365   |     0.69 | 47.10 / 52.90 |
-| Sandbox Home 2        |           | draftkings            |                       |          |               |
-+--------------------------------------------------------------------------------------------------------------+
-Synthetic data; matches production /v1/sports/{key}/arbitrage shape.
+Two team prices of +120 leave a draw unpriced. Run the example with the Python CLI to see which matches qualify for comparison. The input file uses invented teams and American odds. The scanner reads the file locally even if an account key is configured.
+
+```bash
+uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
 ```
+
+| Match | What the local scanner finds |
+| --- | --- |
+| Porto Verde vs AC Ponte | Both teams have prices. The draw is absent, so the event is withheld. |
+| Riva FC vs Sporting Olmo | The best complete-market prices are +120, +300 and +120 for home, draw and away. Their implied percentages sum to 115.91%. A separate two-outcome market is excluded. |
+| Torre Blu vs Stella FC | Across complete books, all three best prices are +220. The total is 93.75%, a theoretical candidate before execution costs, limits and settlement checks. |
+
+[Inspect the three fictional matches](examples/soccer.json). Add `--json` to print the two eligible events as a JSON array.
+
+In the 2024/25 Italian Serie A results file, 108 of 370 scored fixtures ended in a draw and ten fixtures have no final score recorded. [Explore the season in Datasette or SQLite](examples/serie-a/).
 
 ## What it does
 
 Two scan modes against two ParlayAPI endpoints:
 
 - `--source api` (default): hits `/v1/sports/{sport}/arbitrage`, ParlayAPI's server-side arb feed, and renders it with an equal-payout stake split for your bankroll.
-- `--source odds`: hits `/v1/sports/{sport}/odds`, takes the best available price on every outcome across all books, and computes the arb math locally. Good for seeing how detection actually works, and it handles 3-way markets (soccer) too.
+- `--source odds`: hits `/v1/sports/{sport}/odds`, compares best prices across eligible books for each event. Each contributing head-to-head market must price the named home and away sides. Soccer also requires a priced draw in that same market. Other sports include the draw when it appears in the event’s head-to-head markets. Check settlement rules and observation times before using those prices.
 
 ```bash
 uv run arb_scanner.py --list-sports                    # what can I scan?
@@ -70,10 +68,10 @@ for Python 3.9 or later. Unpriced work keeps the total credit estimate unknown.
 Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_medium=tool_readme&utm_campaign=arb-scanner), keep its key private, then choose your request:
 
 ```bash
-PARLAY_API_KEY=pk_your_key uv run arb_scanner.py
+uv run arb_scanner.py
 ```
 
-This selects account `/v1` request paths. Your own entitlement and allowance apply. Verify exact returned records, timestamp semantics and request-cost rules in the current [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing).
+When `PARLAY_API_KEY` is set in your private environment, this selects account `/v1` request paths. Your entitlement and allowance apply. Verify exact returned records, timestamp semantics and request-cost rules in the current [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing).
 
 ## How the arb math works
 
@@ -99,7 +97,8 @@ or a verified market opportunity. The retained sandbox records are invented.
 | `--min-profit PCT` | `0` | Hide arbs below this profit percent |
 | `--bankroll N` | `100` | Bankroll used for the stake split columns |
 | `--limit N` | `20` | Max rows displayed |
-| `--json` | off | Raw JSON instead of a table |
+| `--json` | off | JSON records instead of a table |
+| `--input FILE` | off | Read a local American-odds event array for the selected sport |
 | `--list-sports` | off | List available sport keys and exit |
 
 ## About
