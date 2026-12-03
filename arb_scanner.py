@@ -16,13 +16,14 @@ Usage:
     uv run arb_scanner.py icehockey_nhl         # another sport
     uv run arb_scanner.py --source odds         # compute arbs locally from raw odds
     uv run arb_scanner.py --bankroll 500        # stake split for a $500 bankroll
-    PARLAY_API_KEY=pk_... uv run arb_scanner.py # live data (free tier works)
+    uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
 
 Built by the ParlayAPI team. Docs: https://parlay-api.com/docs
 """
 
 import argparse
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -152,27 +153,72 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json):
         console.print(f"[dim]{data['note']}[/dim]")
 
 
-def cmd_scan_odds(sport, min_profit, bankroll, limit, as_json):
-    """Local scan: pull raw odds from /sports/{key}/odds and do the math here.
+def best_h2h_prices(event, sport):
+    """Compare books only when their h2h market names the same complete result set."""
+    if event.get("sport_key", sport) != sport:
+        return {}
+    home, away = event.get("home_team"), event.get("away_team")
+    if not all(isinstance(team, str) and team.strip() for team in (home, away)):
+        return {}
+    teams = {name.strip().casefold(): name.strip() for name in (home, away)}
+    if len(teams) != 2 or set(teams) & {"draw", "tie"}:
+        return {}
 
-    For each event, take the best available price on every outcome across all
-    bookmakers. If the implied probabilities of those best prices sum to less
-    than 100%, backing every outcome locks in a profit.
-    """
-    events = get(f"/sports/{sport}/odds", {"markets": "h2h", "oddsFormat": "american"})
+    markets = []
+    requires_draw = sport.startswith("soccer_")
+    for book in event.get("bookmakers") or []:
+        if not isinstance(book, dict):
+            continue
+        book_name = book.get("title") or book.get("key")
+        if not isinstance(book_name, str) or not book_name.strip():
+            continue
+        for market in book.get("markets") or []:
+            if not isinstance(market, dict) or market.get("key") != "h2h":
+                continue
+            outcomes = market.get("outcomes") or []
+            if not isinstance(outcomes, list) or not all(isinstance(o, dict) for o in outcomes):
+                continue
+            prices = {}
+            invalid = False
+            for outcome in outcomes:
+                raw_name = outcome.get("name")
+                name = raw_name.strip().casefold() if isinstance(raw_name, str) else ""
+                if name in ("draw", "tie"):
+                    name = "draw"
+                    requires_draw = True
+                price = outcome.get("price")
+                try:
+                    american = float(price)
+                except (TypeError, ValueError, OverflowError):
+                    american = 0.0
+                if (not math.isfinite(american) or abs(american) < 100 or
+                        name in prices or (name not in teams and name != "draw")):
+                    invalid = True
+                    continue
+                prices[name] = (price, american_to_decimal(american), book_name)
+            if not invalid:
+                markets.append(prices)
+
+    if requires_draw:
+        teams["draw"] = "Draw"
+    best = {}
+    for prices in markets:
+        if prices.keys() != teams.keys():
+            continue
+        for name, label in teams.items():
+            if label not in best or prices[name][1] > best[label][1]:
+                best[label] = prices[name]
+    return best
+
+
+def cmd_scan_odds(sport, min_profit, bankroll, limit, as_json, events=None):
+    """Scan American h2h prices from a response or an explicitly supplied file."""
+    if events is None:
+        events = get(f"/sports/{sport}/odds", {"markets": "h2h", "oddsFormat": "american"})
     rows = []
     for ev in events:
-        best = {}  # outcome name -> (american, decimal, book)
-        for bm in ev.get("bookmakers", []):
-            for mkt in bm.get("markets", []):
-                if mkt.get("key") != "h2h":
-                    continue
-                for out in mkt.get("outcomes", []):
-                    d = american_to_decimal(out["price"])
-                    cur = best.get(out["name"])
-                    if cur is None or d > cur[1]:
-                        best[out["name"]] = (out["price"], d, bm.get("title") or bm["key"])
-        if len(best) < 2:
+        best = best_h2h_prices(ev, sport)
+        if not best:
             continue
         decimals = [v[1] for v in best.values()]
         total_implied = sum(1.0 / d for d in decimals) * 100.0
@@ -219,8 +265,10 @@ def cmd_scan_odds(sport, min_profit, bankroll, limit, as_json):
     console.print(table)
     console.print(
         f"{n_arbs} arb(s) at or above {min_profit}% profit. "
-        "Implied % under 100 means backing every outcome at those books locks in the margin."
+        "This is a price calculation. Confirm settlement rules, timing and available stakes separately."
     )
+    if len(events) > len(rows):
+        console.print(f"Withheld {len(events) - len(rows)} event(s) without an eligible complete price set.")
 
 
 def main():
@@ -230,7 +278,7 @@ def main():
     )
     p.add_argument("sport", nargs="?", default="basketball_nba",
                    help="sport key, e.g. basketball_nba (default). See --list-sports.")
-    p.add_argument("--source", choices=["api", "odds"], default="api",
+    p.add_argument("--source", choices=["api", "odds"],
                    help="api: server-side /arbitrage feed (default). odds: fetch raw /odds and compute locally.")
     p.add_argument("--min-profit", type=float, default=0.0, metavar="PCT",
                    help="only show arbs with at least this profit percent (default 0)")
@@ -239,7 +287,21 @@ def main():
     p.add_argument("--limit", type=int, default=20, help="max rows to display (default 20)")
     p.add_argument("--list-sports", action="store_true", help="list available sport keys and exit")
     p.add_argument("--json", action="store_true", help="print raw JSON instead of a table")
+    p.add_argument("--input", metavar="FILE", help="scan a local American-odds event array without a network request")
     args = p.parse_args()
+
+    if args.input is not None:
+        if args.source == "api" or args.list_sports:
+            p.error("--input works with the local odds scan only")
+        try:
+            with open(args.input, encoding="utf-8-sig") as source:
+                events = json.load(source)
+        except (OSError, ValueError) as error:
+            p.error(f"cannot read odds file: {error}")
+        if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+            p.error("--input expects a JSON array of event objects")
+        cmd_scan_odds(args.sport, args.min_profit, args.bankroll, args.limit, args.json, events)
+        return
 
     if not args.json:
         mode_banner()

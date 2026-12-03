@@ -1,0 +1,172 @@
+[
+  {
+    "id": "fiction-1",
+    "sport_key": "soccer_italy_serie_a",
+    "home_team": "Porto Verde",
+    "away_team": "AC Ponte",
+    "bookmakers": [
+      {
+        "key": "north",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Porto Verde",
+                "price": 120
+              },
+              {
+                "name": "AC Ponte",
+                "price": 120
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fiction-2",
+    "sport_key": "soccer_italy_serie_a",
+    "home_team": "Riva FC",
+    "away_team": "Sporting Olmo",
+    "bookmakers": [
+      {
+        "key": "north",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Riva FC",
+                "price": 120
+              },
+              {
+                "name": "Draw",
+                "price": 300
+              },
+              {
+                "name": "Sporting Olmo",
+                "price": 100
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "south",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Riva FC",
+                "price": 100
+              },
+              {
+                "name": "Tie",
+                "price": 280
+              },
+              {
+                "name": "Sporting Olmo",
+                "price": 120
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "two-way",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Riva FC",
+                "price": 450
+              },
+              {
+                "name": "Sporting Olmo",
+                "price": 450
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fiction-3",
+    "sport_key": "soccer_italy_serie_a",
+    "home_team": "Torre Blu",
+    "away_team": "Stella FC",
+    "bookmakers": [
+      {
+        "key": "north",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Torre Blu",
+                "price": 220
+              },
+              {
+                "name": "Draw",
+                "price": 180
+              },
+              {
+                "name": "Stella FC",
+                "price": 160
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "south",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Torre Blu",
+                "price": 170
+              },
+              {
+                "name": "Draw",
+                "price": 220
+              },
+              {
+                "name": "Stella FC",
+                "price": 200
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "west",
+        "markets": [
+          {
+            "key": "h2h",
+            "outcomes": [
+              {
+                "name": "Torre Blu",
+                "price": 200
+              },
+              {
+                "name": "Draw",
+                "price": 170
+              },
+              {
+                "name": "Stella FC",
+                "price": 220
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
