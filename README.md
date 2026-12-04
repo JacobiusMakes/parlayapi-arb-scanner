@@ -36,7 +36,7 @@ uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
 
 [Inspect the three fictional matches](examples/soccer.json). Add `--json` to print the two eligible events as a JSON array.
 
-In the 2024/25 Italian Serie A results file, 108 of 370 scored fixtures ended in a draw and ten fixtures have no final score recorded. [Explore the season in Datasette or SQLite](examples/serie-a/).
+In the 2024/25 Italian Serie A results file, 108 of 370 scored fixtures ended in a draw and ten fixtures have no final score recorded. [Explore the season in Datasette or SQLite](examples/serie-a/). [Compare both score archives across all 380 fixtures](examples/serie-a/season-comparison.csv).
 
 ### What changes when you can use only one book?
 
