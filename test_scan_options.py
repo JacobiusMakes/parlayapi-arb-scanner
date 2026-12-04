@@ -79,6 +79,37 @@ class ScanOptionsTests(unittest.TestCase):
             stakes, _ = scanner.stake_split([2.2, 1 + 100/110], 100)
             self.assertIn(" / ".join(f"{stake:.2f}" for stake in stakes), text)
 
+    def test_reported_positive_break_even_or_loss_has_no_split(self):
+        for left, right, expected in ((120, -120, 0.0), (100, -120, -4.34782609), (110, -115, -1.09529025)):
+            row = copy.deepcopy(API_ROW)
+            row["side_a"]["odds"], row["side_b"]["odds"] = left, right
+            body = {"arbs":[row]}
+            out, _ = self.run_cli(["--json"], body)
+            record, = json.loads(out)
+            self.assertEqual(record["profit_pct"], 2.0)
+            self.assertAlmostEqual(record["scanner_two_leg_return_pct"], expected, places=4)
+            table, _ = self.run_cli([], body)
+            self.assertIn(f"{expected:+.2f}", table)
+            self.assertNotRegex(table, r"\d+\.\d{2} / \d+\.\d{2}")
+
+    def test_missing_price_has_unknown_return_and_no_split(self):
+        prior = copy.deepcopy(API_ROW)
+        for leg in (None, {"odds": 0}, {"odds": "NaN"}, {"odds": 1.5}, {}):
+            row = {**prior, "side_b": leg}
+            out, _ = self.run_cli(["--json"], {"arbs": [row]})
+            saved, = json.loads(out)
+            self.assertIsNone(saved["scanner_two_leg_return_pct"])
+            self.assertEqual(saved["side_b"], leg)
+            table, _ = self.run_cli([], {"arbs": [row]})
+            self.assertIn("Unknown", table)
+            self.assertNotRegex(table, r"\d+\.\d{2} / \d+\.\d{2}")
+
+    def test_calculated_positive_below_requested_threshold_has_no_split(self):
+        row = {**API_ROW, "profit_pct": 20}
+        table, _ = self.run_cli(["--min-profit", "10"], {"arbs":[row]})
+        self.assertIn("20.00", table)
+        self.assertNotRegex(table, r"\d+\.\d{2} / \d+\.\d{2}")
+
     def test_filtered_local_replay_with_a_configured_key(self):
         args = ["seriea", "--input", str(SOCCER), "--books", " NORTH "]
         with patch.object(scanner, "LIVE", True):

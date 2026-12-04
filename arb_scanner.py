@@ -117,18 +117,35 @@ def parse_books(value):
     return keys
 
 
+def decimal_price(leg):
+    if not isinstance(leg, dict):
+        return None
+    try:
+        american = float(leg.get("odds"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if math.isfinite(american) and abs(american) >= 100:
+        return american_to_decimal(american)
+    return None
+
+
+def two_leg_return(decimals):
+    if None in decimals:
+        return None
+    implied = sum(1.0 / price for price in decimals)
+    return round(100.0 * (1.0 / implied - 1.0), 8)
+
+
 def api_json_row(arb):
     row = dict(arb)
+    decimals = []
     for side in ("side_a", "side_b"):
         leg = arb.get(side)
-        if not isinstance(leg, dict) or "decimal" in leg:
-            continue
-        try:
-            value = float(leg.get("odds"))
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if math.isfinite(value) and abs(value) >= 100:
-            row[side] = {**leg, "decimal": american_to_decimal(value)}
+        value = decimal_price(leg)
+        decimals.append(value)
+        if value is not None and "decimal" not in leg:
+            row[side] = {**leg, "decimal": value}
+    row.setdefault("scanner_two_leg_return_pct", two_leg_return(decimals))
     return row
 
 
@@ -201,12 +218,24 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
     table.add_column("Market")
     table.add_column("Side A", style="cyan")
     table.add_column("Side B", style="magenta")
-    table.add_column("Profit %", justify="right", style="green")
+    table.add_column("API profit %", justify="right")
+    table.add_column("Two-leg return %", justify="right")
     table.add_column(f"Stakes (${bankroll:g})", justify="right")
     for a in arbs:
-        sa, sb = a["side_a"], a["side_b"]
-        d1, d2 = american_to_decimal(sa["odds"]), american_to_decimal(sb["odds"])
-        stakes, _ = stake_split([d1, d2], bankroll)
+        legs = [a.get(side) for side in ("side_a", "side_b")]
+        decimals = [decimal_price(leg) for leg in legs]
+        calculated = two_leg_return(decimals)
+        split = "-"
+        if calculated is not None and calculated > 0 and calculated >= min_profit:
+            stakes, _ = stake_split(decimals, bankroll)
+            split = " / ".join(f"{stake:.2f}" for stake in stakes)
+        cells = []
+        for leg, decimal in zip(legs, decimals):
+            if not isinstance(leg, dict):
+                cells.append("Unknown leg")
+                continue
+            price = "Unknown" if decimal is None else fmt_price(leg["odds"], odds_format)
+            cells.append(f"{leg.get('bet') or '?'} {price} @ {leg.get('bookmaker') or '?'}")
         matchup = f"{a.get('away_team', '?')} @ {a.get('home_team', '?')}"
         market = a.get("market", a.get("market_key", ""))
         if a.get("player"):
@@ -216,12 +245,16 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
         table.add_row(
             matchup,
             market,
-            f"{sa['bet']} {fmt_price(sa['odds'], odds_format)} @ {sa['bookmaker']}",
-            f"{sb['bet']} {fmt_price(sb['odds'], odds_format)} @ {sb['bookmaker']}",
+            *cells,
             f"{a.get('profit_pct', 0):.2f}",
-            f"{stakes[0]:.2f} / {stakes[1]:.2f}",
+            "Unknown" if calculated is None else f"{calculated:+.2f}",
+            split,
         )
     console.print(table)
+    console.print(
+        "Two-leg return uses the displayed quotes and assumes the legs cover all outcomes under the same rules. "
+        "Stake splits require a positive calculated return at or above the selected threshold."
+    )
     if data.get("note"):
         console.print(f"[dim]{data['note']}[/dim]")
 
