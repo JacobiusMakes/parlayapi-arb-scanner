@@ -31,7 +31,7 @@ class MoneylineScanTests(unittest.TestCase):
         candidate, ordinary = self.output(self.events)
         self.assertEqual((candidate["total_implied_pct"], candidate["profit_pct"], candidate["is_arb"]), (93.75, 6.67, True))
         self.assertEqual((ordinary["total_implied_pct"], ordinary["profit_pct"], ordinary["is_arb"]), (115.91, -13.73, False))
-        self.assertEqual(ordinary["best_prices"]["Draw"], {"odds": 300, "book": "north"})
+        self.assertEqual(ordinary["best_prices"]["Draw"], {"odds": 300, "book": "north", "decimal": 4.0})
         self.assertEqual({v["book"] for v in ordinary["best_prices"].values()}, {"north", "south"})
 
     def test_partial_or_incompatible_rows_cannot_complete_each_other(self):

@@ -8,14 +8,16 @@ The code selects a sandbox request path when no key is configured and account
 requests when `PARLAY_API_KEY` is set. Check current endpoint access and exact
 scope before a private evaluation; the local soccer exercise uses fictional records.
 
-## Existing command-line quickstart
+<a id="existing-command-line-quickstart"></a>
+
+## Run your first scan
 
 Requires [uv](https://docs.astral.sh/uv/). Dependencies resolve automatically on first run.
 
 ```bash
 git clone https://github.com/JacobiusMakes/parlayapi-arb-scanner.git
 cd parlayapi-arb-scanner
-uv run arb_scanner.py
+uv run arb_scanner.py seriea --input examples/soccer.json --odds-format decimal
 ```
 
 ## Replay three fictional soccer matches
@@ -36,6 +38,16 @@ uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
 
 In the 2024/25 Italian Serie A results file, 108 of 370 scored fixtures ended in a draw and ten fixtures have no final score recorded. [Explore the season in Datasette or SQLite](examples/serie-a/).
 
+### What changes when you can use only one book?
+
+For Torre Blu vs Stella FC, the best prices across the three fictional books are 3.20 for every result. Now keep just North. Home is still 3.20, but the draw drops to 2.80 and away to 2.60. The implied total moves from 93.75% to 105.43%, so the apparent opportunity disappears.
+
+```bash
+uv run arb_scanner.py seriea --input examples/soccer.json --books north --odds-format decimal
+```
+
+Use a comma-separated list such as `--books north,south` to compare a different subset. With `--source odds` or a saved file, prices are recomputed among selected books. With `--source api`, the scanner retains server-returned candidates only when both named books match. JSON keeps each original American price in `odds` and adds its numeric `decimal` equivalent.
+
 ## What it does
 
 Two scan modes against two ParlayAPI endpoints:
@@ -45,7 +57,7 @@ Two scan modes against two ParlayAPI endpoints:
 
 ```bash
 uv run arb_scanner.py --list-sports                    # what can I scan?
-uv run arb_scanner.py icehockey_nhl                    # another sport
+uv run arb_scanner.py nhl                              # alias for icehockey_nhl
 uv run arb_scanner.py --source odds                    # compute arbs locally from raw odds
 uv run arb_scanner.py --min-profit 1.5 --bankroll 500  # filter, and size stakes for $500
 uv run arb_scanner.py --json                           # machine-readable output
@@ -92,11 +104,13 @@ or a verified market opportunity. The retained sandbox records are invented.
 
 | Flag | Default | What it does |
 |---|---|---|
-| `sport` (positional) | `basketball_nba` | Sport key, see `--list-sports` |
+| `sport` (positional) | `basketball_nba` | Sport key or shortcut, such as `nba`, `nfl`, `nhl`, `seriea` or `epl`. See `--list-sports` |
 | `--source api\|odds` | `api` | Server-side arb feed, or local math from raw odds |
 | `--min-profit PCT` | `0` | Hide arbs below this profit percent |
 | `--bankroll N` | `100` | Bankroll used for the stake split columns |
 | `--limit N` | `20` | Max rows displayed |
+| `--books KEY,KEY` | all | Match bookmaker keys without regard to case |
+| `--odds-format FORMAT` | american | Table display format. Decimal prices have two decimal places. |
 | `--json` | off | JSON records instead of a table |
 | `--input FILE` | off | Read a local American-odds event array for the selected sport |
 | `--list-sports` | off | List available sport keys and exit |
