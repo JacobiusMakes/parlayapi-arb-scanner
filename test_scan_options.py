@@ -1,0 +1,116 @@
+import contextlib
+import copy
+import io
+import json
+import sys
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest.mock import patch
+
+from rich.console import Console
+
+import arb_scanner as scanner
+
+
+SOCCER = Path(__file__).parent / "examples" / "soccer.json"
+API_ROW = {
+    "side_a": {"bet": "Home", "bookmaker": "North", "odds": "+120"},
+    "side_b": {"bet": "Away", "bookmaker": "SOUTH", "odds": -110},
+    "profit_pct": 2.0, "other": "preserved",
+}
+
+
+class ScanOptionsTests(unittest.TestCase):
+    def run_cli(self, args, response):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["scanner", *args]), patch.object(scanner, "get", return_value=response) as get:
+            with contextlib.redirect_stdout(output), patch.object(scanner, "console", Console(file=output, width=160)):
+                scanner.main()
+        return output.getvalue(), get
+
+    def test_sport_resolution_and_paths(self):
+        for given, expected in (
+            ("NBA", "basketball_nba"), ("CFB", "americanfootball_ncaaf"), ("ufc", "mma_mixed_martial_arts"),
+            ("nba", "basketball_nba"), ("basketball_nba", "basketball_nba"), ("NewSport", "NewSport"),
+        ):
+            for source, suffix in (("api", "arbitrage"), ("odds", "odds")):
+                with self.subTest(given=given, source=source):
+                    body = {"arbs": []} if source == "api" else []
+                    out, get = self.run_cli([given, "--source", source, "--json"], body)
+                    self.assertEqual(json.loads(out), [])
+                    self.assertEqual(get.call_args.args[0], f"/sports/{expected}/{suffix}")
+
+    def test_404_explains_sport_discovery(self):
+        error = urllib.error.HTTPError("https://example.invalid", 404, "Missing", {}, io.BytesIO(b"missing"))
+        with patch("urllib.request.urlopen", side_effect=error), contextlib.redirect_stderr(io.StringIO()) as err:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                scanner.get("/sports/new_league/arbitrage")
+        self.assertIn("--list-sports", err.getvalue())
+
+    def test_api_filters_both_legs_and_retains_original_values(self):
+        other = copy.deepcopy(API_ROW)
+        other["side_a"]["bookmaker"] = "West"
+        rows = {"arbs": [API_ROW, other]}
+        args = ["NBA", "--books", " North,soUTH ", "--json"]
+        for fmt in ("american", "decimal"):
+            out, _ = self.run_cli(args + ["--odds-format", fmt], rows)
+            row, = json.loads(out)
+            self.assertEqual(row["other"], "preserved")
+            self.assertEqual(row["side_a"], {**API_ROW["side_a"], "decimal": 2.2})
+            self.assertEqual(row["side_b"]["odds"], -110)
+            self.assertAlmostEqual(row["side_b"]["decimal"], 1 + 100/110)
+        self.assertNotIn("decimal", API_ROW["side_a"])
+
+    def test_api_filter_message_counts_received_rows_over_threshold(self):
+        response = {"count": 99, "arbs": [API_ROW, {**API_ROW, "profit_pct": 0.1}]}
+        args = ["--books", "north", "--min-profit", "1"]
+        out, _ = self.run_cli(args, response)
+        self.assertIn("No arbs among your books", out)
+        self.assertIn("1 candidate(s)", out)
+        machine, _ = self.run_cli(args + ["--json"], response)
+        self.assertEqual(json.loads(machine), [])
+
+    def test_api_table_formats_with_unchanged_split(self):
+        for args, prices in (([], ("+120", "-110")), (["--odds-format", "decimal"], ("2.20", "1.91"))):
+            text, _ = self.run_cli(args, {"arbs": [API_ROW]})
+            for price in prices:
+                self.assertIn(price, text)
+            stakes, _ = scanner.stake_split([2.2, 1 + 100/110], 100)
+            self.assertIn(" / ".join(f"{stake:.2f}" for stake in stakes), text)
+
+    def test_filtered_local_replay_with_a_configured_key(self):
+        args = ["seriea", "--input", str(SOCCER), "--books", " NORTH "]
+        with patch.object(scanner, "LIVE", True):
+            human, get = self.run_cli(args + ["--odds-format", "decimal"], None)
+            get.assert_not_called()
+            self.assertIn("3.20", human)
+            self.assertIn("105.43", human)
+            machine, get = self.run_cli(args + ["--json"], None)
+            get.assert_not_called()
+        first, second = json.loads(machine)
+        self.assertEqual(first["total_implied_pct"], 105.43)
+        self.assertFalse(first["is_arb"])
+        self.assertEqual(second["total_implied_pct"], 120.45)
+        self.assertEqual({p["book"] for p in first["best_prices"].values()}, {"north"})
+
+    def test_raw_odds_book_identity_fallback_and_outcome_guard(self):
+        event = json.loads(SOCCER.read_text())[1]
+        event["sport_key"] = "icehockey_nhl"
+        event["bookmakers"][0]["title"] = "Different label"
+        event["bookmakers"][1].pop("key")
+        event["bookmakers"][1]["title"] = "South"
+        for keys, count in (("NORTH", 1), ("different label", 0), ("sOuTh", 1), ("two-way", 0), ("typo", 0)):
+            out, _ = self.run_cli(["nhl", "--source", "odds", "--books", keys, "--json"], [event])
+            self.assertEqual(len(json.loads(out)), count)
+        out, _ = self.run_cli(["nhl", "--source", "odds", "--books", "typo"], [event])
+        self.assertIn("No eligible complete price set among your books (typo)", out)
+
+    def test_empty_book_tokens_are_rejected_before_request(self):
+        for keys in ("", ",", "north,  "):
+            with self.subTest(keys=keys), patch.object(scanner, "get") as get:
+                with patch.object(sys, "argv", ["scanner", "--books", keys]), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as result:
+                        scanner.main()
+                self.assertEqual(result.exception.code, 2)
+                get.assert_not_called()
