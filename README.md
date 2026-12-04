@@ -48,6 +48,8 @@ uv run arb_scanner.py seriea --input examples/soccer.json --books north --odds-f
 
 Use a comma-separated list such as `--books north,south` to compare a different subset. With `--source odds` or a saved file, prices are recomputed among selected books. With `--source api`, the scanner retains server-returned candidates only when both named books match. JSON keeps each original American price in `odds` and adds its numeric `decimal` equivalent.
 
+For a server scan, **API profit %** comes from the response. **Two-leg return %** is recalculated from the two quoted prices, assuming they cover every outcome under compatible rules. For example, +120 and −120 imply exactly 100% in total and a 0% two-leg return. A positive API figure alongside those prices does not qualify for a stake split. In JSON, compare the original `profit_pct` with `scanner_two_leg_return_pct`; a missing or invalid price gives a calculated value of `null`.
+
 ## What it does
 
 Two scan modes against two ParlayAPI endpoints:
