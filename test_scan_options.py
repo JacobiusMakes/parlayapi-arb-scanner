@@ -44,9 +44,46 @@ class ScanOptionsTests(unittest.TestCase):
     def test_404_explains_sport_discovery(self):
         error = urllib.error.HTTPError("https://example.invalid", 404, "Missing", {}, io.BytesIO(b"missing"))
         with patch("urllib.request.urlopen", side_effect=error), contextlib.redirect_stderr(io.StringIO()) as err:
-            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
                 scanner.get("/sports/new_league/arbitrage")
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("HTTP 404", err.getvalue())
         self.assertIn("--list-sports", err.getvalue())
+
+    def test_sport_catalogue_preserves_json_fields_and_human_table(self):
+        sports = [{"key": "basketball_nba", "title": "NBA", "active": True}]
+        out, get = self.run_cli(["--list-sports", "--json"], sports)
+        self.assertEqual(json.loads(out), sports)
+        get.assert_called_once_with("/sports")
+        table, _ = self.run_cli(["--list-sports"], sports)
+        self.assertIn("Sports", table)
+        self.assertIn("basketball_nba", table)
+        empty, _ = self.run_cli(["--list-sports", "--json"], [])
+        self.assertEqual(json.loads(empty), [])
+
+    def test_wrong_response_envelopes_cannot_be_successful_empty_results(self):
+        for args, body, expected in (
+            ([], {}, "arbitrage response"),
+            ([], {"arbs": None}, "arbitrage response"),
+            ([], {"arbs": [None]}, "arbitrage response"),
+            (["--list-sports"], {}, "sports response"),
+            (["--list-sports"], [{"key": " "}], "sports response"),
+            (["--source", "odds"], {}, "odds response"),
+            (["--source", "odds"], [None], "odds response"),
+        ):
+            with self.subTest(args=args, body=body), self.assertRaisesRegex(SystemExit, expected):
+                self.run_cli([*args, "--json"], body)
+
+    def test_network_and_decode_failures_keep_stdout_empty(self):
+        network = urllib.error.URLError("offline")
+        for options, expected in (
+            ({"side_effect": network}, "Network error"),
+            ({"return_value": io.BytesIO(b"not JSON")}, "Invalid JSON"),
+        ):
+            with self.subTest(expected=expected), patch("urllib.request.urlopen", **options):
+                with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaisesRegex(SystemExit, expected):
+                    scanner.get("/sports")
+                self.assertEqual(out.getvalue(), "")
 
     def test_api_filters_both_legs_and_retains_original_values(self):
         other = copy.deepcopy(API_ROW)

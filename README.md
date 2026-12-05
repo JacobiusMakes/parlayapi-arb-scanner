@@ -65,6 +65,17 @@ uv run arb_scanner.py --min-profit 1.5 --bankroll 500  # filter, and size stakes
 uv run arb_scanner.py --json                           # machine-readable output
 ```
 
+### Read the sport catalogue from a script
+
+With `PARLAY_API_KEY` unset, the first command reads the public sandbox. The second prints one sport key per line. Run them from the project directory.
+
+```bash
+uv run arb_scanner.py --list-sports --json > sports.json &&
+  python3 -c 'import json; print(*(s["key"] for s in json.load(open("sports.json"))), sep="\n")'
+```
+
+Use a returned key in the next command, for example `uv run arb_scanner.py basketball_nba --json`. Sandbox prices are fictional. On success the scanner writes a JSON array to standard output. A successful scan can return `[]` when no candidates qualify. A failed request or an unexpected response envelope exits with an error on standard error. Check the exit status before reading the file.
+
 ## Plan a private evaluation
 
 Use the free [workload planner](https://parlay-api.com/tools/api-workload?utm_source=github&utm_medium=tool_readme&utm_campaign=arb-scanner)
