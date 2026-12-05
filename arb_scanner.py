@@ -77,14 +77,20 @@ def get(path, params=None):
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")[:300]
-        console.print(f"[red]HTTP {e.code} from {url}[/red]\n{body}")
+        with e:
+            body = e.read(300).decode("utf-8", "replace")
+        print(f"HTTP {e.code} from {url}\n{body}", file=sys.stderr)
         if e.code == 404:
             print("Try --list-sports for valid keys, or a shortcut like nba, nfl, mlb, nhl.", file=sys.stderr)
         sys.exit(1)
     except urllib.error.URLError as e:
-        console.print(f"[red]Network error reaching {url}: {e.reason}[/red]")
-        sys.exit(1)
+        raise SystemExit(f"Network error reaching {url}: {e.reason}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise SystemExit(f"Invalid JSON response from {url}") from None
+
+
+def object_array(value):
+    return isinstance(value, list) and all(isinstance(row, dict) for row in value)
 
 
 def american_to_decimal(a):
@@ -171,8 +177,13 @@ def mode_banner():
         )
 
 
-def cmd_list_sports():
+def cmd_list_sports(as_json=False):
     sports = get("/sports")
+    if not object_array(sports) or not all(isinstance(s.get("key"), str) and s["key"].strip() for s in sports):
+        raise SystemExit("Invalid sports response: expected an array of objects with sport keys.")
+    if as_json:
+        print(json.dumps(sports, indent=2))
+        return
     table = Table(title="Sports", box=box.ASCII)
     table.add_column("key", style="cyan")
     table.add_column("group")
@@ -188,7 +199,9 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
     if LIVE:
         params = {"minProfit": min_profit, "limit": max(limit * 5, 100)}
     data = get(f"/sports/{sport}/arbitrage", params)
-    arbs = [a for a in data.get("arbs", []) if a.get("profit_pct", 0) >= min_profit]
+    if not isinstance(data, dict) or not object_array(data.get("arbs")):
+        raise SystemExit("Invalid arbitrage response: expected an 'arbs' array of objects.")
+    arbs = [a for a in data["arbs"] if a.get("profit_pct", 0) >= min_profit]
     unfiltered_count = len(arbs)
     if books is not None:
         arbs = [arb for arb in arbs if all(
@@ -323,6 +336,8 @@ def cmd_scan_odds(sport, min_profit, bankroll, limit, as_json, events=None, book
     """Scan American h2h prices from a response or an explicitly supplied file."""
     if events is None:
         events = get(f"/sports/{sport}/odds", {"markets": "h2h", "oddsFormat": "american"})
+        if not object_array(events):
+            raise SystemExit("Invalid odds response: expected an array of event objects.")
     rows = []
     for ev in events:
         best = best_h2h_prices(ev, sport, books)
@@ -415,7 +430,7 @@ def main():
                 events = json.load(source)
         except (OSError, ValueError) as error:
             p.error(f"cannot read odds file: {error}")
-        if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+        if not object_array(events):
             p.error("--input expects a JSON array of event objects")
         cmd_scan_odds(sport, args.min_profit, args.bankroll, args.limit, args.json, events, **options)
         return
@@ -423,7 +438,7 @@ def main():
     if not args.json:
         mode_banner()
     if args.list_sports:
-        cmd_list_sports()
+        cmd_list_sports(args.json)
     elif args.source == "odds":
         cmd_scan_odds(sport, args.min_profit, args.bankroll, args.limit, args.json, **options)
     else:
