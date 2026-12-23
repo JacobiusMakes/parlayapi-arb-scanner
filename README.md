@@ -1,5 +1,13 @@
 # parlayapi-arb-scanner
 
+**ParlayAPI account:** Free 1,000 credits a month, no card. Starter is $5 a month for 20,000 credits ([all plans](https://parlay-api.com/pricing)).
+
+**First command**, from a clone, no key needed (fictional matches, needs [uv](https://docs.astral.sh/uv/)):
+
+```sh
+uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
+```
+
 A Python CLI example that displays arbitrage candidates from ParlayAPI responses
 or calculates them from returned odds. A displayed candidate does not establish
 complete compatible outcomes, current source prices or an executable profit.
