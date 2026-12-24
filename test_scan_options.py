@@ -81,6 +81,25 @@ class ScanOptionsTests(unittest.TestCase):
         mixed, _ = self.run_cli([], [row, API_ROW])
         self.assertIn("Side C", mixed)
 
+    def test_three_way_row_names_the_teams(self):
+        row = {"home_team": "Owls", "away_team": "Foxes", "profit_pct": 0.5,
+               "side_a": {"bet": "home", "bookmaker": "north", "odds": 112},
+               "side_b": {"bet": "draw", "bookmaker": "south", "odds": 292},
+               "side_c": {"bet": "away", "bookmaker": "west", "odds": 269}}
+        table, _ = self.run_cli([], [row])
+        for cell in ("Owls +112 @ north", "draw +292 @ south", "Foxes +269 @ west"):
+            self.assertIn(cell, table)
+        machine, _ = self.run_cli(["--json"], [row])
+        self.assertEqual(json.loads(machine)[0]["side_a"]["bet"], "home")
+
+    def test_title_counts_the_rows_that_pass_and_the_rows_shown(self):
+        rows = [API_ROW, {**API_ROW, "profit_pct": 1.0}, {**API_ROW, "profit_pct": 0.5}]
+        for body in (rows, {"count": 3, "arbs": rows}):
+            with self.subTest(body=type(body).__name__):
+                self.assertIn("(3 found)", self.run_cli([], body)[0])
+                self.assertIn("(2 found)", self.run_cli(["--min-profit", "0.9"], body)[0])
+                self.assertIn("(3 found, 1 shown)", self.run_cli(["--limit", "1"], body)[0])
+
     def test_404_explains_sport_discovery(self):
         error = urllib.error.HTTPError("https://example.invalid", 404, "Missing", {}, io.BytesIO(b"missing"))
         with patch("urllib.request.urlopen", side_effect=error), contextlib.redirect_stderr(io.StringIO()) as err:

@@ -141,9 +141,11 @@ def legs_of(arb):
     return [(name, arb.get(name)) for name in names]
 
 
-def leg_label(leg):
-    """The team to back when the answer names it (with its spread number), else over, under, home, draw or away."""
+def leg_label(leg, arb):
+    """The team to back when the answer names it (with its spread number), else over, under or draw."""
     label = leg.get("selection") or leg.get("bet") or "?"
+    if label in ("home", "away"):  # home/draw/away legs: the event carries the team names
+        label = arb.get(f"{label}_team") or label
     point = leg.get("point")
     if type(point) in (int, float):
         label = f"{label} {point:+g}"
@@ -214,7 +216,7 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
         params = {"minProfit": min_profit, "limit": max(limit * 5, 100)}
     data = get(f"/sports/{sport}/arbitrage", params)
     if isinstance(data, list):  # the live and sandbox routes answer with a list
-        data = {"arbs": data, "count": len(data)}
+        data = {"arbs": data}
     if not isinstance(data, dict) or not object_array(data.get("arbs")):
         raise SystemExit("Invalid arbitrage response: expected an array of objects, or an object with an 'arbs' array.")
     arbs = [a for a in data["arbs"] if a.get("profit_pct", 0) >= min_profit]
@@ -241,8 +243,10 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
         console.print(f"No arbs at or above {min_profit}% profit right now for {sport}.")
         console.print("That is normal. Real arbitrage is rare and disappears in minutes.")
         return
-    count = matched_count if books is not None else data.get("count", len(arbs))
-    table = Table(title=f"Arbitrage: {sport} ({count} found)", box=box.ASCII)
+    count = f"{matched_count} found"
+    if len(arbs) < matched_count:
+        count += f", {len(arbs)} shown"
+    table = Table(title=f"Arbitrage: {sport} ({count})", box=box.ASCII)
     table.add_column("Matchup")
     table.add_column("Market")
     table.add_column("Side A", style="cyan")
@@ -267,7 +271,7 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
                 cells.append("Unknown leg")
                 continue
             price = "Unknown" if decimal is None else fmt_price(leg["odds"], odds_format)
-            cells.append(f"{leg_label(leg)} {price} @ {leg.get('bookmaker') or '?'}")
+            cells.append(f"{leg_label(leg, a)} {price} @ {leg.get('bookmaker') or '?'}")
         if three_way and len(cells) == 2:
             cells.append("-")
         matchup = f"{a.get('away_team', '?')} @ {a.get('home_team', '?')}"
