@@ -65,6 +65,23 @@ SPORT_ALIASES = {
 console = Console()
 
 
+def error_text(body):
+    """The server's own message, whole, so that reset dates and links are not cut off."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return body[:1000]
+    detail = data.get("detail", data) if isinstance(data, dict) else data
+    if isinstance(detail, str) and isinstance(data, dict) and isinstance(data.get("error"), str):
+        detail = data  # the sandbox puts the code and the text side by side
+    if isinstance(detail, dict):
+        parts = [detail.get("error"), detail.get("message") or detail.get("detail")]
+        text = ": ".join(part for part in parts if isinstance(part, str) and part)
+        if text:
+            return text
+    return detail if isinstance(detail, str) else body[:1000]
+
+
 def get(path, params=None):
     """GET a ParlayAPI endpoint, return parsed JSON."""
     url = BASE + path
@@ -78,8 +95,8 @@ def get(path, params=None):
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         with e:
-            body = e.read(300).decode("utf-8", "replace")
-        print(f"HTTP {e.code} from {url}\n{body}", file=sys.stderr)
+            body = e.read(20000).decode("utf-8", "replace")
+        print(f"HTTP {e.code} from {url}\n{error_text(body)}", file=sys.stderr)
         if e.code == 404:
             print("Try --list-sports for valid keys, or a shortcut like nba, nfl, mlb, nhl.", file=sys.stderr)
         sys.exit(1)
@@ -242,6 +259,7 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
             return
         console.print(f"No arbs at or above {min_profit}% profit right now for {sport}.")
         console.print("That is normal. Real arbitrage is rare and disappears in minutes.")
+        console.print("A sport with no upcoming games, for example between seasons, also answers empty.")
         return
     count = f"{matched_count} found"
     if len(arbs) < matched_count:
@@ -413,6 +431,9 @@ def cmd_scan_odds(sport, min_profit, bankroll, limit, as_json, events=None, book
             stakes_str,
             style=style,
         )
+    if not rows and not events:
+        console.print(f"No games listed for {sport} right now. It may be between seasons.")
+        return
     console.print(table)
     console.print(
         f"{n_arbs} arb(s) at or above {min_profit}% profit. "

@@ -5,8 +5,20 @@
 **First command**, from a clone, no key needed (fictional matches, needs [uv](https://docs.astral.sh/uv/)):
 
 ```sh
+git clone https://github.com/JacobiusMakes/parlayapi-arb-scanner.git
+cd parlayapi-arb-scanner
 uv run arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
 ```
+
+Without uv, any Python 3.9 or newer works:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install 'rich>=13'
+.venv/bin/python arb_scanner.py soccer_italy_serie_a --input examples/soccer.json
+```
+
+For real odds, [use your own free key](#account-requests).
 
 A Python CLI example that displays arbitrage candidates from ParlayAPI responses
 or calculates them from returned odds. A displayed candidate does not establish
@@ -98,13 +110,23 @@ for Python 3.9 or later. Unpriced work keeps the total credit estimate unknown.
 
 ## Account requests
 
-Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_medium=tool_readme&utm_campaign=arb-scanner), keep its key private, then choose your request:
+Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_medium=tool_readme&utm_campaign=arb-scanner) (free, no card), keep its key private, then set it in your shell:
 
 ```bash
-uv run arb_scanner.py
+export PARLAY_API_KEY=your_key_here
+uv run arb_scanner.py nba
 ```
 
-When `PARLAY_API_KEY` is set in your private environment, this selects account `/v1` request paths. Your entitlement and allowance apply. Verify exact returned records, timestamp semantics and request-cost rules in the current [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing).
+The key is sent in a request header, not in the address. What a scan costs:
+
+| Command | Credits per run | Runs on 1,000 free credits a month |
+|---|---|---|
+| `uv run arb_scanner.py nba` (server arb feed) | 10 | 100 |
+| `uv run arb_scanner.py nba --source odds` (`us` region, moneyline) | 1 | 1,000 |
+
+A sport with no upcoming or running games, for example between seasons, returns an empty result, and such calls are free from a day after its last game. When credits run out the scanner prints the server's message with the reset date. See the [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing) for current rules.
+
+Without a key the sandbox has fewer sports: the keys from `--list-sports`, plus other keys that start with `soccer_`, `tennis_`, `basketball_` and similar. A shortcut such as `ufc` needs a key.
 
 ## How the arb math works
 

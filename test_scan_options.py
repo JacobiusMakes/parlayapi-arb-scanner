@@ -29,6 +29,30 @@ class ScanOptionsTests(unittest.TestCase):
                 scanner.main()
         return output.getvalue(), get
 
+    def test_http_error_keeps_the_whole_server_message_and_no_key_in_address(self):
+        message = "Monthly credit limit reached. " + "x" * 400 + " Prices: https://parlay-api.com/pricing"
+        body = json.dumps({"detail": {"error": "CREDIT_LIMIT_REACHED", "message": message}}).encode()
+        error = urllib.error.HTTPError("https://parlay-api.com/v1/sports", 403, "Forbidden", {}, io.BytesIO(body))
+        errors = io.StringIO()
+        with patch.object(scanner, "LIVE", True), patch.object(scanner, "API_KEY", "secret-key"), \
+                patch.object(scanner.urllib.request, "urlopen", side_effect=error), contextlib.redirect_stderr(errors):
+            with self.assertRaises(SystemExit):
+                scanner.get("/sports")
+        self.assertIn("CREDIT_LIMIT_REACHED: " + message, errors.getvalue())
+        self.assertNotIn("secret-key", errors.getvalue())
+
+    def test_error_text_accepts_other_shapes(self):
+        self.assertEqual(scanner.error_text('{"detail": "Credit limit exceeded"}'), "Credit limit exceeded")
+        self.assertEqual(scanner.error_text('{"error": "unknown_sport_key", "detail": "not available"}'),
+                         "unknown_sport_key: not available")
+        self.assertEqual(scanner.error_text("<html>busy</html>"), "<html>busy</html>")
+
+    def test_empty_answers_mention_the_off_season(self):
+        for args, words in (([], "between seasons"), (["--source", "odds"], "No games listed")):
+            with self.subTest(args=args):
+                out, _ = self.run_cli(args, [])
+                self.assertIn(words, out)
+
     def test_sport_resolution_and_paths(self):
         for given, expected in (
             ("NBA", "basketball_nba"), ("CFB", "americanfootball_ncaaf"), ("ufc", "mma_mixed_martial_arts"),
