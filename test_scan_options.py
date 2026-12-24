@@ -36,10 +36,50 @@ class ScanOptionsTests(unittest.TestCase):
         ):
             for source, suffix in (("api", "arbitrage"), ("odds", "odds")):
                 with self.subTest(given=given, source=source):
-                    body = {"arbs": []} if source == "api" else []
+                    body = []
                     out, get = self.run_cli([given, "--source", source, "--json"], body)
                     self.assertEqual(json.loads(out), [])
                     self.assertEqual(get.call_args.args[0], f"/sports/{expected}/{suffix}")
+
+    def test_list_and_older_object_answers_give_the_same_rows(self):
+        for body in ([API_ROW], {"count": 1, "arbs": [API_ROW]}):
+            with self.subTest(body=type(body).__name__):
+                table, _ = self.run_cli([], body)
+                self.assertIn("(1 found)", table)
+                self.assertIn("Home +120 @ North", table)
+                machine, _ = self.run_cli(["--json"], body)
+                self.assertEqual(json.loads(machine)[0]["side_a"]["bet"], "Home")
+
+    def test_table_names_the_team_and_its_spread_number(self):
+        row = {**API_ROW, "market": "SPREAD", "line": 1.5,
+               "side_a": {"bet": "over", "selection": "Sabres", "point": 1.5, "bookmaker": "north", "odds": 120},
+               "side_b": {"bet": "under", "selection": "Devils", "point": -1.5, "bookmaker": "south", "odds": -110}}
+        table, _ = self.run_cli([], [row])
+        self.assertIn("Sabres +1.5 +120 @ north", table)
+        self.assertIn("Devils -1.5 -110 @ south", table)
+        game = {**row, "home_team": "Sabres", "away_team": "Devils", "player": "Devils @ Sabres"}
+        table, _ = self.run_cli([], [game])
+        self.assertEqual(table.count("Devils @ Sabres"), 1)
+        machine, _ = self.run_cli(["--json"], [row])
+        self.assertEqual(json.loads(machine)[0]["side_b"]["bet"], "under")
+
+    def test_three_way_row_uses_all_three_legs(self):
+        row = {"market": "3-Way Moneyline", "profit_pct": 0.22,
+               "side_a": {"bet": "home", "bookmaker": "atg", "odds": 112},
+               "side_b": {"bet": "draw", "bookmaker": "sxbet", "odds": 292},
+               "side_c": {"bet": "away", "bookmaker": "west", "odds": 269}}
+        table, _ = self.run_cli([], [row])
+        self.assertIn("away +269 @ west", table)
+        self.assertIn("+0.22", table)
+        self.assertIn("47.27 / 25.57 / 27.16", table)
+        machine, _ = self.run_cli(["--json"], [row])
+        saved, = json.loads(machine)
+        self.assertAlmostEqual(saved["scanner_two_leg_return_pct"], 0.22, places=1)
+        self.assertIn("decimal", saved["side_c"])
+        filtered, _ = self.run_cli(["--books", "atg,sxbet", "--json"], [row])
+        self.assertEqual(json.loads(filtered), [])
+        mixed, _ = self.run_cli([], [row, API_ROW])
+        self.assertIn("Side C", mixed)
 
     def test_404_explains_sport_discovery(self):
         error = urllib.error.HTTPError("https://example.invalid", 404, "Missing", {}, io.BytesIO(b"missing"))
@@ -66,6 +106,8 @@ class ScanOptionsTests(unittest.TestCase):
             ([], {}, "arbitrage response"),
             ([], {"arbs": None}, "arbitrage response"),
             ([], {"arbs": [None]}, "arbitrage response"),
+            ([], [None], "arbitrage response"),
+            ([], "text", "arbitrage response"),
             (["--list-sports"], {}, "sports response"),
             (["--list-sports"], [{"key": " "}], "sports response"),
             (["--source", "odds"], {}, "odds response"),
@@ -88,7 +130,7 @@ class ScanOptionsTests(unittest.TestCase):
     def test_api_filters_both_legs_and_retains_original_values(self):
         other = copy.deepcopy(API_ROW)
         other["side_a"]["bookmaker"] = "West"
-        rows = {"arbs": [API_ROW, other]}
+        rows = [API_ROW, other]
         args = ["NBA", "--books", " North,soUTH ", "--json"]
         for fmt in ("american", "decimal"):
             out, _ = self.run_cli(args + ["--odds-format", fmt], rows)
@@ -100,7 +142,7 @@ class ScanOptionsTests(unittest.TestCase):
         self.assertNotIn("decimal", API_ROW["side_a"])
 
     def test_api_filter_message_counts_received_rows_over_threshold(self):
-        response = {"count": 99, "arbs": [API_ROW, {**API_ROW, "profit_pct": 0.1}]}
+        response = [API_ROW, {**API_ROW, "profit_pct": 0.1}]
         args = ["--books", "north", "--min-profit", "1"]
         out, _ = self.run_cli(args, response)
         self.assertIn("No arbs among your books", out)
@@ -110,7 +152,7 @@ class ScanOptionsTests(unittest.TestCase):
 
     def test_api_table_formats_with_unchanged_split(self):
         for args, prices in (([], ("+120", "-110")), (["--odds-format", "decimal"], ("2.20", "1.91"))):
-            text, _ = self.run_cli(args, {"arbs": [API_ROW]})
+            text, _ = self.run_cli(args, [API_ROW])
             for price in prices:
                 self.assertIn(price, text)
             stakes, _ = scanner.stake_split([2.2, 1 + 100/110], 100)
@@ -120,7 +162,7 @@ class ScanOptionsTests(unittest.TestCase):
         for left, right, expected in ((120, -120, 0.0), (100, -120, -4.34782609), (110, -115, -1.09529025)):
             row = copy.deepcopy(API_ROW)
             row["side_a"]["odds"], row["side_b"]["odds"] = left, right
-            body = {"arbs":[row]}
+            body = [row]
             out, _ = self.run_cli(["--json"], body)
             record, = json.loads(out)
             self.assertEqual(record["profit_pct"], 2.0)
@@ -133,17 +175,17 @@ class ScanOptionsTests(unittest.TestCase):
         prior = copy.deepcopy(API_ROW)
         for leg in (None, {"odds": 0}, {"odds": "NaN"}, {"odds": 1.5}, {}):
             row = {**prior, "side_b": leg}
-            out, _ = self.run_cli(["--json"], {"arbs": [row]})
+            out, _ = self.run_cli(["--json"], [row])
             saved, = json.loads(out)
             self.assertIsNone(saved["scanner_two_leg_return_pct"])
             self.assertEqual(saved["side_b"], leg)
-            table, _ = self.run_cli([], {"arbs": [row]})
+            table, _ = self.run_cli([], [row])
             self.assertIn("Unknown", table)
             self.assertNotRegex(table, r"\d+\.\d{2} / \d+\.\d{2}")
 
     def test_calculated_positive_below_requested_threshold_has_no_split(self):
         row = {**API_ROW, "profit_pct": 20}
-        table, _ = self.run_cli(["--min-profit", "10"], {"arbs":[row]})
+        table, _ = self.run_cli(["--min-profit", "10"], [row])
         self.assertIn("20.00", table)
         self.assertNotRegex(table, r"\d+\.\d{2} / \d+\.\d{2}")
 

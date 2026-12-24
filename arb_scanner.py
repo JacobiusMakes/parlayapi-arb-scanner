@@ -135,6 +135,21 @@ def decimal_price(leg):
     return None
 
 
+def legs_of(arb):
+    """The legs of one candidate: two, or three when the draw is a separate side_c."""
+    names = ("side_a", "side_b", "side_c") if "side_c" in arb else ("side_a", "side_b")
+    return [(name, arb.get(name)) for name in names]
+
+
+def leg_label(leg):
+    """The team to back when the answer names it (with its spread number), else over, under, home, draw or away."""
+    label = leg.get("selection") or leg.get("bet") or "?"
+    point = leg.get("point")
+    if type(point) in (int, float):
+        label = f"{label} {point:+g}"
+    return label
+
+
 def two_leg_return(decimals):
     if None in decimals:
         return None
@@ -145,8 +160,7 @@ def two_leg_return(decimals):
 def api_json_row(arb):
     row = dict(arb)
     decimals = []
-    for side in ("side_a", "side_b"):
-        leg = arb.get(side)
+    for side, leg in legs_of(arb):
         value = decimal_price(leg)
         decimals.append(value)
         if value is not None and "decimal" not in leg:
@@ -199,14 +213,16 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
     if LIVE:
         params = {"minProfit": min_profit, "limit": max(limit * 5, 100)}
     data = get(f"/sports/{sport}/arbitrage", params)
+    if isinstance(data, list):  # the live and sandbox routes answer with a list
+        data = {"arbs": data, "count": len(data)}
     if not isinstance(data, dict) or not object_array(data.get("arbs")):
-        raise SystemExit("Invalid arbitrage response: expected an 'arbs' array of objects.")
+        raise SystemExit("Invalid arbitrage response: expected an array of objects, or an object with an 'arbs' array.")
     arbs = [a for a in data["arbs"] if a.get("profit_pct", 0) >= min_profit]
     unfiltered_count = len(arbs)
     if books is not None:
         arbs = [arb for arb in arbs if all(
-            isinstance(arb.get(side), dict) and book_key(arb[side].get("bookmaker")) in books
-            for side in ("side_a", "side_b")
+            isinstance(leg, dict) and book_key(leg.get("bookmaker")) in books
+            for _, leg in legs_of(arb)
         )]
     if as_json:
         print(json.dumps([api_json_row(arb) for arb in arbs], indent=2))
@@ -231,11 +247,14 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
     table.add_column("Market")
     table.add_column("Side A", style="cyan")
     table.add_column("Side B", style="magenta")
+    three_way = any("side_c" in a for a in arbs)
+    if three_way:
+        table.add_column("Side C", style="green")
     table.add_column("API profit %", justify="right")
-    table.add_column("Two-leg return %", justify="right")
+    table.add_column("Return %", justify="right")
     table.add_column(f"Stakes (${bankroll:g})", justify="right")
     for a in arbs:
-        legs = [a.get(side) for side in ("side_a", "side_b")]
+        legs = [leg for _, leg in legs_of(a)]
         decimals = [decimal_price(leg) for leg in legs]
         calculated = two_leg_return(decimals)
         split = "-"
@@ -248,10 +267,12 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
                 cells.append("Unknown leg")
                 continue
             price = "Unknown" if decimal is None else fmt_price(leg["odds"], odds_format)
-            cells.append(f"{leg.get('bet') or '?'} {price} @ {leg.get('bookmaker') or '?'}")
+            cells.append(f"{leg_label(leg)} {price} @ {leg.get('bookmaker') or '?'}")
+        if three_way and len(cells) == 2:
+            cells.append("-")
         matchup = f"{a.get('away_team', '?')} @ {a.get('home_team', '?')}"
         market = a.get("market", a.get("market_key", ""))
-        if a.get("player"):
+        if a.get("player") and a["player"] != matchup:  # game lines repeat the matchup here
             market += f" {a['player']}"
         if a.get("line") is not None:
             market += f" {a['line']}"
@@ -265,7 +286,7 @@ def cmd_scan_api(sport, min_profit, bankroll, limit, as_json, books=None, odds_f
         )
     console.print(table)
     console.print(
-        "Two-leg return uses the displayed quotes and assumes the legs cover all outcomes under the same rules. "
+        "Return uses every displayed quote and assumes the legs cover all outcomes under the same rules. "
         "Stake splits require a positive calculated return at or above the selected threshold."
     )
     if data.get("note"):
