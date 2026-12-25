@@ -30,9 +30,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from rich import box
-from rich.console import Console
-from rich.table import Table
+try:
+    from rich import box
+    from rich.console import Console
+    from rich.table import Table
+except ImportError:
+    sys.exit("This scanner needs one library, rich, which this Python does not have.\n"
+             "Run it with uv, which installs it:   uv run arb_scanner.py\n"
+             "or install it in a virtual environment:\n"
+             "  python3 -m venv .venv && .venv/bin/pip install 'rich>=13'\n"
+             "  .venv/bin/python arb_scanner.py")
 
 API_KEY = os.environ.get("PARLAY_API_KEY", "").strip()
 LIVE = bool(API_KEY)
